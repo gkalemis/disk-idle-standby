@@ -1,0 +1,9 @@
+# Use persistent by-id paths. Do not use /dev/sdX names.
+DEVICE=/dev/disk/by-id/ata-REPLACE_WITH_YOUR_DISK_ID
+DEVICE_PARTITION=/dev/disk/by-id/ata-REPLACE_WITH_YOUR_DISK_ID-part1
+MOUNTPOINT=/mnt/archive
+
+# All intervals are in seconds.
+IDLE_SECONDS=900
+POLL_SECONDS=60
+RECHECK_SECONDS=900

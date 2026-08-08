@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+: "${DEVICE:?Set DEVICE in /etc/default/sdb-idle-standby}"
+: "${DEVICE_PARTITION:?Set DEVICE_PARTITION in /etc/default/sdb-idle-standby}"
+: "${MOUNTPOINT:?Set MOUNTPOINT in /etc/default/sdb-idle-standby}"
+
+readonly DEVICE DEVICE_PARTITION MOUNTPOINT
+readonly IDLE_SECONDS=${IDLE_SECONDS:-900}
+readonly POLL_SECONDS=${POLL_SECONDS:-60}
+readonly RECHECK_SECONDS=${RECHECK_SECONDS:-900}
+
+POWER_STATE='unknown'
+
+log() {
+    printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"
+}
+
+monotonic_seconds() {
+    awk '{ print int($1) }' /proc/uptime
+}
+
+activity_signature() {
+    local block_name
+
+    block_name=$(basename "$(readlink -f "$DEVICE")")
+    awk '{ print $1, $2, $3, $5, $6, $7, $12, $13, $14, $16 }' \
+        "/sys/class/block/${block_name}/stat"
+}
+
+expected_filesystem_is_mounted() {
+    local mounted_source
+
+    mounted_source=$(findmnt --noheadings --raw --output SOURCE \
+        --target "$MOUNTPOINT") || return 1
+
+    [[ $(readlink -f "$mounted_source") == $(readlink -f "$DEVICE_PARTITION") ]]
+}
+
+read_power_state() {
+    local status
+
+    set +e
+    smartctl -n standby,3,5 -i -d sat "$DEVICE" >/dev/null 2>&1
+    status=$?
+    set -e
+
+    case $status in
+        0) POWER_STATE='awake' ;;
+        3) POWER_STATE='standby' ;;
+        5) POWER_STATE='unsupported' ;;
+        *) POWER_STATE="error:${status}" ;;
+    esac
+}
+
+validate_configuration() {
+    local value
+
+    for value in "$IDLE_SECONDS" "$POLL_SECONDS" "$RECHECK_SECONDS"; do
+        [[ $value =~ ^[1-9][0-9]*$ ]] || {
+            log 'idle, poll and recheck intervals must be positive integers'
+            return 1
+        }
+    done
+
+    [[ $DEVICE == /dev/disk/by-id/* ]] || {
+        log 'DEVICE must use a persistent /dev/disk/by-id path'
+        return 1
+    }
+
+    [[ $DEVICE_PARTITION == /dev/disk/by-id/* ]] || {
+        log 'DEVICE_PARTITION must use a persistent /dev/disk/by-id path'
+        return 1
+    }
+
+    [[ $MOUNTPOINT == /* ]] || {
+        log 'MOUNTPOINT must be an absolute path'
+        return 1
+    }
+}
+
+main() {
+    local after_sync_signature
+    local current_signature=''
+    local device_was_present=0
+    local idle_since
+    local next_power_check
+    local now
+    local previous_signature=''
+    local standby_sent=0
+
+    validate_configuration
+    idle_since=$(monotonic_seconds)
+    next_power_check=$((idle_since + RECHECK_SECONDS))
+    log "monitoring $DEVICE; idle timeout is ${IDLE_SECONDS} seconds"
+
+    while true; do
+        now=$(monotonic_seconds)
+
+        if [[ ! -b $DEVICE ]]; then
+            if (( device_was_present == 1 )); then
+                log "$DEVICE disconnected; waiting for it to return"
+            fi
+            device_was_present=0
+            previous_signature=''
+            idle_since=$now
+            next_power_check=$((now + RECHECK_SECONDS))
+            standby_sent=0
+            sleep "$POLL_SECONDS"
+            continue
+        fi
+
+        if (( device_was_present == 0 )); then
+            log "$DEVICE is available"
+            device_was_present=1
+        fi
+
+        current_signature=$(activity_signature)
+
+        if [[ -z $previous_signature || $current_signature != "$previous_signature" ]]; then
+            previous_signature=$current_signature
+            idle_since=$now
+            next_power_check=$((now + RECHECK_SECONDS))
+            standby_sent=0
+        elif (( standby_sent == 1 && now >= next_power_check )); then
+            read_power_state
+            if [[ $POWER_STATE == 'awake' ]]; then
+                log "$DEVICE woke without block I/O; starting a new idle period"
+                idle_since=$now
+                standby_sent=0
+            elif [[ $POWER_STATE != 'standby' ]]; then
+                log "could not verify standby state ($POWER_STATE); retrying later"
+            fi
+            next_power_check=$((now + RECHECK_SECONDS))
+        elif (( standby_sent == 0 && now - idle_since >= IDLE_SECONDS )); then
+            if ! expected_filesystem_is_mounted; then
+                log "$MOUNTPOINT is not mounted from the expected disk; deferring standby"
+                idle_since=$now
+                continue
+            fi
+
+            read_power_state
+            if [[ $POWER_STATE == 'standby' ]]; then
+                log "$DEVICE is already in standby"
+                standby_sent=1
+                next_power_check=$((now + RECHECK_SECONDS))
+                continue
+            elif [[ $POWER_STATE != 'awake' ]]; then
+                log "could not verify power state ($POWER_STATE); deferring standby"
+                idle_since=$now
+                continue
+            fi
+
+            sync -f "$MOUNTPOINT"
+            after_sync_signature=$(activity_signature)
+            if [[ $after_sync_signature != "$current_signature" ]]; then
+                log 'block activity occurred during sync; restarting the idle timer'
+                previous_signature=$after_sync_signature
+                idle_since=$(monotonic_seconds)
+                standby_sent=0
+                continue
+            fi
+
+            if smartctl -s standby,now -d sat "$DEVICE"; then
+                log "placed $DEVICE in standby after ${IDLE_SECONDS} idle seconds"
+                previous_signature=$(activity_signature)
+                standby_sent=1
+                next_power_check=$((now + RECHECK_SECONDS))
+            else
+                log "failed to place $DEVICE in standby; retrying after another idle period"
+                idle_since=$now
+            fi
+        fi
+
+        sleep "$POLL_SECONDS"
+    done
+}
+
+main "$@"
