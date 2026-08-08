@@ -8,6 +8,38 @@ mount and flushing pending filesystem changes.
 This is useful for USB-to-SATA bridges that accept direct ATA standby commands
 but ignore `hdparm` or SCSI power-condition timers.
 
+## Motivation
+
+This project started with an 8 TB WD My Book that had slept normally on an old
+Ubuntu 18.04 system but remained spinning on a newer Linux host. Another USB HDD
+on the same host entered standby correctly, so the problem was narrowed to the
+combination of the My Book bridge, its disk, and Linux power commands.
+
+Disk workloads were moved elsewhere and filesystem access was traced. Scheduled
+Kodi library scans explained periodic wakeups, but the disk remained spinning
+through much longer periods with no file activity. The bridge reported that
+SCSI standby was enabled and preserved a 15-minute timer:
+
+```text
+STANDBY_Z  1
+SZCT       9000
+```
+
+However, during a controlled test the filesystem was synced and unmounted, the
+settings were saved again, and the device was left completely untouched for 20
+minutes. It still reported `IDLE_A`, and `Start_Stop_Count` did not increase.
+`sdparm --command=stop` was also ineffective.
+
+The same bridge did correctly execute a direct ATA command through SAT:
+
+```console
+smartctl -s standby,now -d sat /dev/disk/by-id/ata-YOUR_DISK_ID
+```
+
+A non-waking check then confirmed genuine standby. This service automates that
+working command while avoiding filesystem polling, unstable `/dev/sdX` names,
+unsafe repeated standby commands, and accidental interference with active I/O.
+
 ## Safety model
 
 - Requires persistent `/dev/disk/by-id/` paths; `/dev/sdX` names are rejected.
