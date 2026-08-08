@@ -2,9 +2,9 @@
 
 set -euo pipefail
 
-: "${DEVICE:?Set DEVICE in /etc/default/sdb-idle-standby}"
-: "${DEVICE_PARTITION:?Set DEVICE_PARTITION in /etc/default/sdb-idle-standby}"
-: "${MOUNTPOINT:?Set MOUNTPOINT in /etc/default/sdb-idle-standby}"
+: "${DEVICE:?Set DEVICE in /etc/default/disk-idle-standby}"
+: "${DEVICE_PARTITION:?Set DEVICE_PARTITION in /etc/default/disk-idle-standby}"
+: "${MOUNTPOINT:?Set MOUNTPOINT in /etc/default/disk-idle-standby}"
 
 readonly DEVICE DEVICE_PARTITION MOUNTPOINT
 readonly IDLE_SECONDS=${IDLE_SECONDS:-900}

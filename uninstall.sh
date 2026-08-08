@@ -2,10 +2,10 @@
 
 set -euo pipefail
 
-readonly SERVICE='sdb-idle-standby.service'
-readonly SCRIPT_PATH='/usr/local/sbin/sdb-idle-standby'
+readonly SERVICE='disk-idle-standby.service'
+readonly SCRIPT_PATH='/usr/local/sbin/disk-idle-standby'
 readonly UNIT_PATH="/etc/systemd/system/${SERVICE}"
-readonly CONFIG_PATH='/etc/default/sdb-idle-standby'
+readonly CONFIG_PATH='/etc/default/disk-idle-standby'
 
 purge_config=0
 

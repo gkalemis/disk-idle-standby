@@ -5,8 +5,8 @@ After=local-fs.target
 
 [Service]
 Type=simple
-EnvironmentFile=/etc/default/sdb-idle-standby
-ExecStart=/usr/local/sbin/sdb-idle-standby
+EnvironmentFile=/etc/default/disk-idle-standby
+ExecStart=/usr/local/sbin/disk-idle-standby
 Restart=on-failure
 RestartSec=30s
 Nice=10

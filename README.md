@@ -1,4 +1,4 @@
-# sdb-idle-standby
+# disk-idle-standby
 
 Put a Linux archive HDD into ATA standby after a configurable period without
 block I/O. The daemon reads Linux sysfs counters, which does not wake a sleeping
@@ -45,8 +45,8 @@ The last command should exit with status `3` when the disk is in standby.
 Copy and edit the example configuration:
 
 ```console
-cp sdb-idle-standby.conf.example sdb-idle-standby.conf
-editor sdb-idle-standby.conf
+cp disk-idle-standby.conf.example disk-idle-standby.conf
+editor disk-idle-standby.conf
 ```
 
 Install and enable the service:
@@ -55,21 +55,21 @@ Install and enable the service:
 sudo ./install.sh
 ```
 
-The local `sdb-idle-standby.conf` file is ignored by Git so machine-specific
+The local `disk-idle-standby.conf` file is ignored by Git so machine-specific
 disk identifiers are not accidentally published.
 
 ## Operation
 
 ```console
-systemctl status sdb-idle-standby.service
-journalctl -u sdb-idle-standby.service
+systemctl status disk-idle-standby.service
+journalctl -u disk-idle-standby.service
 ```
 
-Configuration is loaded from `/etc/default/sdb-idle-standby`. After changing
+Configuration is loaded from `/etc/default/disk-idle-standby`. After changing
 it, restart the service:
 
 ```console
-sudo systemctl restart sdb-idle-standby.service
+sudo systemctl restart disk-idle-standby.service
 ```
 
 ## Removal
@@ -80,7 +80,7 @@ Remove the service and executable while preserving configuration:
 sudo ./uninstall.sh
 ```
 
-Also remove `/etc/default/sdb-idle-standby`:
+Also remove `/etc/default/disk-idle-standby`:
 
 ```console
 sudo ./uninstall.sh --purge
