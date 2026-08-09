@@ -12,6 +12,7 @@ readonly POLL_SECONDS=${POLL_SECONDS:-60}
 readonly RECHECK_SECONDS=${RECHECK_SECONDS:-900}
 
 POWER_STATE='unknown'
+DRIVE_TEMPERATURE=''
 
 log() {
     printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"
@@ -39,19 +40,47 @@ expected_filesystem_is_mounted() {
 }
 
 read_power_state() {
+    local output
     local status
 
     set +e
-    smartctl -n standby,3,5 -i -d sat "$DEVICE" >/dev/null 2>&1
+    output=$(smartctl -n standby,3,5 -A -d sat "$DEVICE" 2>&1)
     status=$?
     set -e
 
-    case $status in
-        0) POWER_STATE='awake' ;;
-        3) POWER_STATE='standby' ;;
-        5) POWER_STATE='unsupported' ;;
-        *) POWER_STATE="error:${status}" ;;
-    esac
+    DRIVE_TEMPERATURE=''
+    if (( status == 3 )); then
+        POWER_STATE='standby'
+    elif (( status == 5 )); then
+        POWER_STATE='unsupported'
+    elif (( (status & 7) == 0 )); then
+        POWER_STATE='awake'
+        DRIVE_TEMPERATURE=$(awk '
+                $1 == 194 && $2 ~ /Temperature/ {
+                    print $10
+                    found = 1
+                    exit
+                }
+                $1 == 190 && $2 ~ /Temperature/ && fallback == "" {
+                    fallback = $10
+                }
+                END {
+                    if (!found && fallback != "")
+                        print fallback
+                }
+        ' <<<"$output")
+        if [[ ! $DRIVE_TEMPERATURE =~ ^-?[0-9]+$ ]]; then
+            DRIVE_TEMPERATURE=''
+        fi
+    else
+        POWER_STATE="error:${status}"
+    fi
+}
+
+temperature_suffix() {
+    if [[ -n $DRIVE_TEMPERATURE ]]; then
+        printf '; temperature=%s°C' "$DRIVE_TEMPERATURE"
+    fi
 }
 
 validate_configuration() {
@@ -119,6 +148,12 @@ main() {
         current_signature=$(activity_signature)
 
         if [[ -z $previous_signature || $current_signature != "$previous_signature" ]]; then
+            if (( standby_sent == 1 )); then
+                read_power_state
+                if [[ $POWER_STATE == 'awake' ]]; then
+                    log "$DEVICE became active$(temperature_suffix)"
+                fi
+            fi
             previous_signature=$current_signature
             idle_since=$now
             next_power_check=$((now + RECHECK_SECONDS))
@@ -126,7 +161,7 @@ main() {
         elif (( standby_sent == 1 && now >= next_power_check )); then
             read_power_state
             if [[ $POWER_STATE == 'awake' ]]; then
-                log "$DEVICE woke without block I/O; starting a new idle period"
+                log "$DEVICE woke without block I/O$(temperature_suffix); starting a new idle period"
                 idle_since=$now
                 standby_sent=0
             elif [[ $POWER_STATE != 'standby' ]]; then
@@ -163,7 +198,7 @@ main() {
             fi
 
             if smartctl -s standby,now -d sat "$DEVICE"; then
-                log "placed $DEVICE in standby after ${IDLE_SECONDS} idle seconds"
+                log "placed $DEVICE in standby after ${IDLE_SECONDS} idle seconds$(temperature_suffix)"
                 previous_signature=$(activity_signature)
                 standby_sent=1
                 next_power_check=$((now + RECHECK_SECONDS))

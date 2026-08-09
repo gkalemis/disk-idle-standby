@@ -50,6 +50,8 @@ unsafe repeated standby commands, and accidental interference with active I/O.
 - Flushes the filesystem and checks block counters again before standby.
 - Sends standby once per idle period.
 - Periodically detects non-block wakeups, including full SMART queries.
+- Logs temperature when an active period starts and immediately before standby,
+  without waking a sleeping disk solely to collect temperature.
 
 The disk remains mounted. Normal filesystem access wakes it automatically.
 
@@ -95,6 +97,14 @@ disk identifiers are not accidentally published.
 ```console
 systemctl status disk-idle-standby.service
 journalctl -u disk-idle-standby.service
+```
+
+When the disk exposes ATA temperature attribute 194 or 190, transition entries
+include its temperature:
+
+```text
+disk became active; temperature=37°C
+placed disk in standby after 900 idle seconds; temperature=38°C
 ```
 
 Configuration is loaded from `/etc/default/disk-idle-standby`. After changing
